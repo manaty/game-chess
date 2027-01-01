@@ -9,17 +9,17 @@ import * as Online from './online.js';
 
 const $ = selector => document.querySelector(selector), main = $('#main'), dialog = $('#dialog');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const ROOM_KEY = 'chess-training-room', KEY = 'chess-training', GAME_KEY = 'chess-training-game', MARK = { best: '★', excellent: '✓', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
+const ROOM_KEY = 'chess-training-room', ACCOUNT_KEY = 'chess-training-account', KEY = 'chess-training', GAME_KEY = 'chess-training-game', MARK = { best: '★', excellent: '✓', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
 const SKILL_NAME = skill => tr(skill === 'hanging' ? 'hangingName' : skill), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let language = (localGet('chess-training-language') || navigator.language || 'en').startsWith('fr') ? 'fr' : 'en';
-let profile = null, page = 'home', board = null, game = null, session = null, puzzles = null, engine = null, warned = false, planDone = {}, live = null, invited = null, rooms = null;
+let profile = null, page = 'home', board = null, game = null, session = null, puzzles = null, engine = null, warned = false, planDone = {}, account = null, syncTimer = 0, live = null, invited = null, rooms = null;
 const tr = (key, values) => t(language, key, values);
 
 function localGet(key) { try { return localStorage.getItem(key); } catch { return null; } }
 function localSet(key, value) {
   try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { if (!warned) { warned = true; toast(tr('notSaved')); } }
 }
-const save = () => localSet(KEY, JSON.stringify(profile));
+const save = () => { profile.updated = Date.now(); localSet(KEY, JSON.stringify(profile)); syncSoon(); };
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 function toast(text) { const box = $('#toast'); box.textContent = text; box.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => box.classList.remove('show'), 4500); }
 const fish = () => (engine ||= createEngine('engine/stockfish-19-lite-single.js'));
@@ -56,7 +56,7 @@ function renderWelcome() {
   main.innerHTML = `<form class="page card" data-form="welcome"><h1>${tr('welcome')}</h1>
     <label class="field">${tr('yourName')}<input name="name" maxlength="30" autocomplete="given-name"></label>
     <fieldset class="choices"><legend>${tr('yourLevel')}</legend>${[400, 800, 1200, 1600].map((elo, i) => `<label><input type="radio" name="elo" value="${elo}" ${i ? '' : 'checked'}><span>${tr('level' + elo)}</span></label>`).join('')}</fieldset>
-    <p class="soft">${tr('levelNote')}</p><button class="button primary big">${tr('start')}</button></form>`;
+    <p class="soft">${tr('levelNote')}</p><button class="button primary big">${tr('start')}</button>${account?.available && !account.id ? `<p class="soft">${tr('already')} <a href="api/login">${tr('signIn')}</a></p>` : ''}</form>`;
 }
 function renderHome() {
   const done = planDone[today()] || {};
@@ -94,9 +94,44 @@ function renderProfile() {
     <section class="card"><h2>${tr('skills')}</h2>${P.SKILLS.map(skill => { const entry = profile.skills[skill], known = P.evidence(entry) >= 2.5, value = Math.round(P.mastery(entry) * 100); return `<div class="bar"><span>${SKILL_NAME(skill)}</span><i style="--w:${known ? value : 0}%"></i><small>${known ? value + ' %' : tr('notYet')}</small></div>`; }).join('')}</section>
     <section class="card"><h2>${tr('styleTitle')}</h2>${lines.map(line => `<p>${line}</p>`).join('')}</section>
     <section class="card"><h2>${tr('recent')}</h2>${profile.games.length ? `<table class="history">${profile.games.slice(-10).reverse().map(entry => `<tr><td>${new Date(entry.at).toLocaleDateString(language)}</td><td>${tr(entry.score === 1 ? 'win' : entry.score ? 'draw' : 'loss')}</td><td>${tr(entry.friend ? 'friendName' : 'robot')} ${entry.bot}</td><td>${Math.round(entry.accuracy)} %</td></tr>`).join('')}</table>` : `<p class="soft">${tr('noGames')}</p>`}</section>
-    <section class="card"><h2>${tr('backup')}</h2><p class="soft">${tr('backupNote')}</p><div class="row"><button class="button" data-act="export">${tr('exportFile')}</button><button class="button" data-act="import">${tr('importFile')}</button></div><input type="file" id="file" accept="application/json,.json" hidden></section></div>`;
+    ${accountCard()}<section class="card"><h2>${tr('backup')}</h2><p class="soft">${tr(account?.id ? 'backupOnline' : 'backupNote')}</p><div class="row"><button class="button" data-act="export">${tr('exportFile')}</button><button class="button" data-act="import">${tr('importFile')}</button></div><input type="file" id="file" accept="application/json,.json" hidden></section></div>`;
 }
 const arena = (top, bottom, side) => `<div class="arena"><div><div class="seat">${top}</div><div id="board"></div><div class="seat">${bottom}</div></div><aside class="side">${side}</aside></div>`;
+
+// ---------- the same profile on every device ----------
+const accountCard = () => !account?.available ? '' : `<section class="card"><h2>${tr('account')}</h2>${account.id
+  ? `<p>${esc(tr('signedIn', { name: account.name || 'Nexlink' }))}</p><div class="row"><button class="button" data-act="signout">${tr('signOut')}</button><button class="button" data-act="erase">${tr('erase')}</button></div>`
+  : `<p class="soft">${tr('accountNote')}</p><div class="row"><a class="button primary" href="api/login">${tr('signIn')}</a></div>`}</section>`;
+async function remote(method, path, body) {
+  const response = await fetch('api/' + path, { method, ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) });
+  if (!response.ok) throw Object.assign(Error('account'), { status: response.status });
+  return response.json();
+}
+function adopt(next) { profile = P.restoreProfile(next); localSet(KEY, JSON.stringify(profile)); }
+function syncSoon() { if (!account?.ready) return; clearTimeout(syncTimer); syncTimer = setTimeout(sync, 1500); }
+async function sync() {
+  const id = account?.id; if (!account?.ready || !profile) return true; clearTimeout(syncTimer);
+  try { const { profile: saved } = await remote('PUT', 'profile', profile); if (account?.id === id && profile) adopt(P.mergeProfiles(P.restoreProfile(saved), profile)); return true; }
+  catch (error) { if (error.status === 401) { account = { available: true }; toast(tr('signedOut')); if (page === 'profile') render(); } return false; } // offline: the next save tries again
+}
+async function openAccount() {
+  try { account = await remote('GET', 'account'); } catch { return; }
+  if (!account.id) { if (page === 'profile' || !profile) render(); return; }
+  try {
+    const { profile: saved } = await remote('GET', 'profile'), owner = localGet(ACCOUNT_KEY);
+    if (saved) {
+      const mine = P.restoreProfile(saved), keep = profile && (owner === account.id || (!owner && await ask(`<h2>${tr('joinTitle')}</h2><p>${tr('joinNote')}</p><div class="row"><button class="button primary" value="yes">${tr('joinYes')}</button><button class="button" value="no">${tr('joinNo')}</button></div>`) === 'yes'));
+      adopt(keep ? P.mergeProfiles(mine, profile) : mine);
+    } else if (owner && owner !== account.id) { profile = null; localSet(KEY, null); }
+    localSet(ACCOUNT_KEY, account.id); account.ready = true; // from here on, this device's progress is this person's
+    if (profile) { if (!profile.name) profile.name = account.name; await sync(); }
+  } catch { toast(tr('offline')); }
+  if (['home', 'profile'].includes(page) || !profile) render();
+}
+async function forgetDevice(method, path) {
+  try { if (path === 'logout' && !await sync()) throw Error('unsaved'); await remote(method, path, {}); } catch { return toast(tr('offline')); }
+  account = { available: true }; profile = null; game = null; leaveRoom(); for (const key of [KEY, GAME_KEY, ACCOUNT_KEY]) localSet(key, null); page = 'home'; render();
+}
 
 // ---------- a game against the robot ----------
 function startGame({ bot, color, coach }) {
@@ -403,6 +438,8 @@ const acts = {
   leave: () => leaveRoom(), liveflip() { const { party } = live; live.flip = !(live.flip ?? party.community.players.find(player => player.id === party.you)?.color === 'b'); paintLive(); },
   rematch() { live.link.send('playAgain', undefined, live.match).catch(() => toast(tr('offline'))); }, analyse: analyseLive,
   async liveresign() { const current = live, match = live.match, answer = await ask(`<h2>${tr('resignAsk')}</h2><p class="soft">${tr('resignFriend')}</p><div class="row"><button class="button" value="no">${tr('no')}</button><button class="button primary" value="yes">${tr('yes')}</button></div>`); if (answer === 'yes' && live === current && live.match === match) live.link.send('resign', undefined, match).catch(() => toast(tr('offline'))); },
+  signout: () => forgetDevice('POST', 'logout'),
+  async erase() { if (await ask(`<h2>${tr('eraseAsk')}</h2><p>${tr('eraseNote')}</p><div class="row"><button class="button" value="no">${tr('no')}</button><button class="button primary" value="yes">${tr('yes')}</button></div>`) === 'yes') forgetDevice('DELETE', 'profile'); },
   new() { game = null; go('play'); }, next: () => nextPuzzle(), solution: showSolution,
   export() { const link = document.createElement('a'); link.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 1)], { type: 'application/json' })); link.download = `chess-profile-${today()}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000); },
   import() { $('#file').click(); },
@@ -434,7 +471,10 @@ function readInvitation() {
   history.replaceState(null, '', location.pathname + location.search); if (live?.room === id) return false; invited = id; return true;
 }
 addEventListener('hashchange', () => { if (readInvitation()) render(); });
-readInvitation(); render(); if (game) nextTurn();
+const signin = new URLSearchParams(location.hash.slice(1)).get('signin');
+if (signin) { history.replaceState(null, '', location.pathname); if (signin !== 'done') toast(tr(signin === 'cancelled' ? 'signInCancelled' : 'signInFailed')); }
+readInvitation(); render(); if (game) nextTurn(); openAccount();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sync(); });
 // Back in a room after a reload, or when the sender opens their own link.
 const lastRoom = localGet(ROOM_KEY), back = invited && roomToken(invited) ? invited : !invited && Online.isRoom(lastRoom) && profile ? lastRoom : null;
 if (back && profile) openRoom(back).catch(error => { if (error.status === 404 || error.status === 401) { localSet(ROOM_KEY, null); localSet('chess-room-' + back, null); } if (invited) { invited = null; render(); roomTrouble(error); } });

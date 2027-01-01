@@ -9,7 +9,20 @@ export function createProfile({ name = '', elo = 600 } = {}) {
   return {
     version: 1, name, elo, rated: 0, puzzleElo: elo, puzzles: 0,
     skills: Object.fromEntries(SKILLS.map(skill => [skill, { ok: 0, missed: 0 }])),
-    mistakes: [], games: [], seen: [], days: [], matches: [],
+    mistakes: [], games: [], seen: [], days: [], matches: [], learned: [], updated: 0,
+  };
+}
+
+/** One person, two devices. Levels come from the copy used last; what was done is added up. */
+export function mergeProfiles(a, b) {
+  const [old, last] = a.updated > b.updated ? [b, a] : [a, b];
+  const both = (key, size) => [...new Set([...old[key], ...last[key]])].slice(-size);
+  const by = (key, id, size) => [...new Map([...old[key], ...last[key]].map(entry => [entry[id], entry])).values()].slice(-size);
+  const learned = both('learned', 200);
+  return {
+    ...last, name: last.name || old.name, learned, seen: both('seen', 1500), matches: both('matches', 50), days: both('days', 1000).sort().slice(-400),
+    mistakes: by('mistakes', 'fen', 200).filter(mistake => !learned.includes(mistake.fen)),
+    games: by('games', 'at', 200).sort((x, y) => x.at - y.at).slice(-100),
   };
 }
 
@@ -47,6 +60,7 @@ export function ratePuzzle(profile, puzzleElo, solved) {
 
 export function addMistake(profile, { fen, good, played, skill, kind }, now) {
   if (profile.mistakes.some(mistake => mistake.fen === fen)) return;
+  profile.learned = profile.learned.filter(other => other !== fen);
   profile.mistakes.push({ fen, good, played, skill, kind, step: 0, due: now });
   if (profile.mistakes.length > 200) profile.mistakes.shift();
 }
@@ -55,7 +69,7 @@ export function reviewMistake(profile, fen, solved, now) {
   const mistake = profile.mistakes.find(entry => entry.fen === fen);
   if (!mistake) return;
   if (!solved) { mistake.step = 0; mistake.due = now + DAY; return; }
-  if (mistake.step >= STEPS.length) { profile.mistakes = profile.mistakes.filter(entry => entry !== mistake); return; }
+  if (mistake.step >= STEPS.length) { profile.mistakes = profile.mistakes.filter(entry => entry !== mistake); profile.learned = [...profile.learned, fen].slice(-200); return; }
   mistake.due = now + STEPS[mistake.step++] * DAY;
 }
 
@@ -113,6 +127,7 @@ export function restoreProfile(raw) {
       change: number(game.change, 0, -200, 200), accuracy: number(game.accuracy, 0, 0, 100), moves: list(game.moves),
       style: { moves: number(game.style.moves, 0, 0, 1e3), forcing: number(game.style.forcing, 0, 0, 1e3), castled: game.style.castled === true, earlyQueen: game.style.earlyQueen === true, seconds: number(game.style.seconds, 0, 0, 1e6) } })),
     seen: list(raw.seen).filter(id => typeof id === 'string').slice(-1500),
+    learned: list(raw.learned).filter(isFen).slice(-200), updated: number(raw.updated, 0, 0, 1e14),
     matches: list(raw.matches).filter(id => typeof id === 'string' && id.length < 60).slice(-50),
     days: list(raw.days).filter(day => /^\d{4}-\d\d-\d\d$/.test(day)).slice(-400),
   };
