@@ -1,13 +1,15 @@
 {
   "name": "@manaty/game-chess",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "license": "MIT",
   "description": "Play Chess · Blitz duel together on a shared screen, using phones as controllers. 2 players.",
   "exports": {
     "./engine": "./server/chess.js",
     "./package": "./dist/game.rmg.json",
-    "./public/*": "./public/*"
+    "./public/*": "./public/*",
+    "./solo": "./solo/site.mjs",
+    "./solo/build": "./solo/build.mjs"
   },
   "scripts": {
     "build": "node build.mjs",

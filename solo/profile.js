@@ -9,7 +9,7 @@ export function createProfile({ name = '', elo = 600 } = {}) {
   return {
     version: 1, name, elo, rated: 0, puzzleElo: elo, puzzles: 0,
     skills: Object.fromEntries(SKILLS.map(skill => [skill, { ok: 0, missed: 0 }])),
-    mistakes: [], games: [], seen: [], days: [],
+    mistakes: [], games: [], seen: [], days: [], matches: [],
   };
 }
 
@@ -30,6 +30,13 @@ export function rateGame(profile, botElo, score) {
   profile.elo = clamp(Math.round(before + k * (score - expected(before, botElo))), 100, 3000);
   profile.rated++;
   return profile.elo - before;
+}
+/** A rated game with a friend, scored by the host. Each match counts once, even after a reload. */
+export function rateMatch(profile, matchId, change) {
+  if (profile.matches.includes(matchId)) return false;
+  profile.matches = [...profile.matches, matchId].slice(-50);
+  profile.elo = clamp(Math.round(profile.elo + change), 100, 3000);
+  return true;
 }
 export function ratePuzzle(profile, puzzleElo, solved) {
   const before = profile.puzzleElo, k = profile.puzzles < 20 ? 48 : 20;
@@ -102,10 +109,11 @@ export function restoreProfile(raw) {
       fen: m.fen, good: m.good, played: m.played, kind: String(m.kind), skill: SKILLS.includes(m.skill) ? m.skill : null,
       step: Math.round(number(m.step, 0, 0, STEPS.length)), due: number(m.due, 0, 0, 1e14) })),
     games: list(raw.games).filter(game => game && typeof game === 'object' && game.style && list(game.moves).every(isUci)).slice(-100).map(game => ({
-      at: number(game.at, 0, 0, 1e14), color: game.color === 'b' ? 'b' : 'w', bot: number(game.bot, 600, 100, 3000), score: [0, 0.5, 1].includes(game.score) ? game.score : 0,
+      at: number(game.at, 0, 0, 1e14), color: game.color === 'b' ? 'b' : 'w', bot: number(game.bot, 600, 0, 4000), ...(game.friend === true ? { friend: true } : {}), score: [0, 0.5, 1].includes(game.score) ? game.score : 0,
       change: number(game.change, 0, -200, 200), accuracy: number(game.accuracy, 0, 0, 100), moves: list(game.moves),
       style: { moves: number(game.style.moves, 0, 0, 1e3), forcing: number(game.style.forcing, 0, 0, 1e3), castled: game.style.castled === true, earlyQueen: game.style.earlyQueen === true, seconds: number(game.style.seconds, 0, 0, 1e6) } })),
     seen: list(raw.seen).filter(id => typeof id === 'string').slice(-1500),
+    matches: list(raw.matches).filter(id => typeof id === 'string' && id.length < 60).slice(-50),
     days: list(raw.days).filter(day => /^\d{4}-\d\d-\d\d$/.test(day)).slice(-400),
   };
 }

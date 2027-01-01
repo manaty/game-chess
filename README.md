@@ -29,16 +29,17 @@ npm ci
 npm run solo
 ```
 
-Open [localhost:4312](http://localhost:4312). French and English.
+Open [localhost:4312/chess/](http://localhost:4312/chess/). French and English.
 
 - **Play** a robot near your level. A coach grades each move, explains mistakes and lets you take them back. Games with a hint or a take-back are not rated.
+- **Play a friend** by invitation link, on the duel's own room host: same rules engine, clocks and ratings. The coach is off during the game and reviews it afterwards. An invitation is deleted after ten minutes with nobody connected.
 - **Daily session** built from your own mistakes (spaced repetition) and your two weakest skills.
 - **Player model**: Elo, puzzle level, seven tactical skills and playing style, in `solo/profile.js`.
 - **Storage**: the browser's local storage, plus a JSON file to save and load.
 
 Explanations are written rules checked on the board (`solo/analysis.js`); no generative AI is used. Robot levels are approximate, not calibrated.
 
-`npm run build:solo` writes the site to `site/`. It includes Stockfish 19 lite, a separate program under GPL-3.0, with its licence text in `site/engine/`. Anyone distributing the site must meet that licence. The puzzles are a selection from the [Lichess database](https://database.lichess.org/) (CC0), made by `scripts/curate-puzzles.mjs`.
+`npm run build:solo` writes the site to `site/`. A room host serves it at `/chess/` with `trainingSite()` from `@manaty/game-chess/solo`, passed as `requestHandler`. On a plain web server everything works except playing a friend. It includes Stockfish 19 lite, a separate program under GPL-3.0, with its licence text in `site/engine/`. Anyone distributing the site must meet that licence. The puzzles are a selection from the [Lichess database](https://database.lichess.org/) (CC0), made by `scripts/curate-puzzles.mjs`.
 
 ## Play on your own server
 

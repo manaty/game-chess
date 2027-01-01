@@ -1,7 +1,11 @@
 // Builds the static training site into site/. Any web host can serve it.
 import { build } from 'esbuild';
 import { cp, mkdir, rm } from 'node:fs/promises';
-const site = new URL('../site/', import.meta.url), here = new URL('./', import.meta.url), fish = new URL('../node_modules/stockfish/', import.meta.url);
+import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const site = new URL('../site/', import.meta.url), here = new URL('./', import.meta.url), 
+  fish = pathToFileURL(dirname(createRequire(import.meta.url).resolve('stockfish/package.json')) + '/');
 await rm(site, { recursive: true, force: true }); await mkdir(new URL('engine/', site), { recursive: true });
 await build({
   entryPoints: [new URL('app.js', here).pathname], outfile: new URL('app.js', site).pathname, bundle: true, format: 'esm', target: 'es2022', minify: true,

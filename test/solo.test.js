@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { parseFen, toFen, findMove, applyMove, san, outcome, repetitionKey, START_FEN, inCheck, legalMoves } from '../solo/position.js';
 import { classify, diagnose, exchange, forkTargets, scoreOf, styleOf } from '../solo/analysis.js';
 import { pickMove, searchFor, nearestLevel } from '../solo/bot.js';
+import { mergeHistory } from '../solo/online.js';
 import * as P from '../solo/profile.js';
 
 const play = (fen, ...moves) => moves.reduce((state, uci) => { const move = findMove(state, uci); assert.ok(move, uci); return applyMove(state, move); }, parseFen(fen));
@@ -104,4 +105,12 @@ test('puzzles match the level and avoid repeats', () => {
   const first = P.pickPuzzle(puzzles, profile, 'fork', () => 0);
   assert.ok(first.skill === 'fork' && Math.abs(first.elo - 950) < 100);
   P.markSeen(profile, first.id); assert.notEqual(P.pickPuzzle(puzzles, profile, 'fork', () => 0).id, first.id);
+});
+test('a long online game keeps its full move list although the host sends the last 100', () => {
+  const all = Array.from({ length: 260 }, (_, i) => 'm' + i); let known = [];
+  for (let n = 0; n <= all.length; n += n % 7 === 0 ? 1 : 2) known = mergeHistory(known, all.slice(Math.max(0, n - 100), n));
+  assert.deepEqual(known, all.slice(0, known.length)); assert.ok(known.length >= 259);
+});
+test('a friend match is rated once', () => {
+  const profile = P.createProfile({ elo: 800 }); assert.equal(P.rateMatch(profile, 'a', 16), true); assert.equal(P.rateMatch(profile, 'a', 16), false); assert.equal(profile.elo, 816);
 });
