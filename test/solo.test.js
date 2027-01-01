@@ -114,3 +114,10 @@ test('a long online game keeps its full move list although the host sends the la
 test('a friend match is rated once', () => {
   const profile = P.createProfile({ elo: 800 }); assert.equal(P.rateMatch(profile, 'a', 16), true); assert.equal(P.rateMatch(profile, 'a', 16), false); assert.equal(profile.elo, 816);
 });
+test('two devices merge the same way in both orders, and a mastered mistake stays gone', () => {
+  const fen = n => `8/8/8/8/8/8/8/K6k w - - 0 ${n}`, mistake = n => ({ fen: fen(n), good: ['a1a2'], played: 'a1b1', skill: null, kind: 'x', step: 0, due: 0 });
+  const a = { ...P.createProfile({ elo: 900 }), updated: 1, mistakes: [mistake(1), mistake(2)], games: [{ at: 1 }], days: ['2026-01-02'] };
+  const b = { ...P.createProfile({ elo: 700 }), updated: 2, mistakes: [mistake(3)], learned: [fen(1)], games: [{ at: 1 }, { at: 2 }], days: ['2026-01-01'] };
+  const merged = P.mergeProfiles(a, b); assert.deepEqual(merged, P.mergeProfiles(b, a)); assert.deepEqual(merged, P.mergeProfiles(merged, a));
+  assert.equal(merged.elo, 700); assert.deepEqual(merged.mistakes.map(m => m.fen), [fen(2), fen(3)]); assert.deepEqual(merged.games.map(g => g.at), [1, 2]); assert.deepEqual(merged.days, ['2026-01-01', '2026-01-02']);
+});

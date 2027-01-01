@@ -39,7 +39,9 @@ Open [localhost:4312/chess/](http://localhost:4312/chess/). French and English.
 
 Explanations are written rules checked on the board (`solo/analysis.js`); no generative AI is used. Robot levels are approximate, not calibrated.
 
-`npm run build:solo` writes the site to `site/`. A room host serves it at `/chess/` with `trainingSite()` from `@manaty/game-chess/solo`, passed as `requestHandler`. On a plain web server everything works except playing a friend. It includes Stockfish 19 lite, a separate program under GPL-3.0, with its licence text in `site/engine/`. Anyone distributing the site must meet that licence. The puzzles are a selection from the [Lichess database](https://database.lichess.org/) (CC0), made by `scripts/curate-puzzles.mjs`.
+`npm run build:solo` writes the site to `site/`. A room host serves it at `/chess/` with `trainingSite()` from `@manaty/game-chess/solo`, passed as `requestHandler`. On a plain web server everything works except playing a friend.
+
+**Sign in with Nexlink** is optional and off until `accounts()` from `@manaty/game-chess/solo/account` gets a `clientId`, the public `origin` and a private `store`. It keeps one profile per person, merged between devices. Nexlink shares a name and an identifier made for this app. The store holds the profile, and sessions with the name and identifier, under hashed keys. *Erase my data* deletes the profile, leaving only the date of the erasure, and signs out every device. Locally, set `NEXLINK_CLIENT_ID` and `PUBLIC_ORIGIN`. It includes Stockfish 19 lite, a separate program under GPL-3.0, with its licence text in `site/engine/`. Anyone distributing the site must meet that licence. The puzzles are a selection from the [Lichess database](https://database.lichess.org/) (CC0), made by `scripts/curate-puzzles.mjs`.
 
 ## Play on your own server
 
