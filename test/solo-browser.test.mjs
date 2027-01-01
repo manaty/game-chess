@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 let host, browser, url;
 before(async () => {
+  // SITE_URL tests a running server, such as a release candidate.
+  if (process.env.SITE_URL) { url = process.env.SITE_URL; browser = await chromium.launch(); return; }
   execFileSync(process.execPath, ['solo/build.mjs']); host = await (await import('../solo/serve.mjs')).createHost({ rooms: null });
   await new Promise(resolve => host.server.listen(0, resolve)); url = `http://localhost:${host.server.address().port}/chess/`; browser = await chromium.launch();
 });
@@ -45,7 +47,7 @@ test('a blunder is explained, can be taken back, and comes back as an exercise',
   assert.match(await page.locator('#coach').innerText(), /tu as joué Dxh7/); assert.deepEqual(errors, []); await context.close();
 });
 test('solving a puzzle raises the level, and dragging works', async () => {
-  const rows = JSON.parse(await readFile('site/puzzles.json', 'utf8')), { page, errors, context } = await open({ profile: base });
+  const rows = JSON.parse(await readFile('solo/data/puzzles.json', 'utf8')), { page, errors, context } = await open({ profile: base });
   await page.getByRole('button', { name: 'Exercices', exact: true }).click(); await page.getByRole('button', { name: 'Commencer : Fourchettes' }).click();
   const id = (await page.locator('.side > .small').innerText()).split(' ')[2], moves = rows.find(row => row[0] === id)[2].split(' ');
   for (let i = 1; i < moves.length; i += 2) {
