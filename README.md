@@ -20,6 +20,26 @@ Hard also examines tactical replies and immediate checkmate within a bounded
 calculation budget. These levels are not calibrated Elo ratings. Games against
 robots are practice and do not change the human's local Elo.
 
+## Solo training site
+
+`solo/` is a separate static web app that shares this repository's rules engine and pieces. It is not part of the Retro Museum package, whose sandbox has no network or storage.
+
+```sh
+npm ci
+npm run solo
+```
+
+Open [localhost:4312](http://localhost:4312). French and English.
+
+- **Play** a robot near your level. A coach grades each move, explains mistakes and lets you take them back. Games with a hint or a take-back are not rated.
+- **Daily session** built from your own mistakes (spaced repetition) and your two weakest skills.
+- **Player model**: Elo, puzzle level, seven tactical skills and playing style, in `solo/profile.js`.
+- **Storage**: the browser's local storage, plus a JSON file to save and load.
+
+Explanations are written rules checked on the board (`solo/analysis.js`); no generative AI is used. Robot levels are approximate, not calibrated.
+
+`npm run build:solo` writes the site to `site/`. It includes Stockfish 19 lite, a separate program under GPL-3.0, with its licence text in `site/engine/`. Anyone distributing the site must meet that licence. The puzzles are a selection from the [Lichess database](https://database.lichess.org/) (CC0), made by `scripts/curate-puzzles.mjs`.
+
 ## Play on your own server
 
 ```sh
