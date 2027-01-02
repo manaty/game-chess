@@ -178,3 +178,20 @@ test('finishTime ends an unfinished duel without a winner', () => {
 });
 
 function at(name) { return (8 - Number(name[1])) * 8 + (name.charCodeAt(0) - 97); }
+
+test('repeated snapshots stay correct after every move without recomputing the position', () => {
+  let computed = 0;
+  class Counted extends Chess { legal() { computed++; return super.legal(); } }
+  const game = new Counted([{ id: 'a' }, { id: 'b' }]);
+  for (let turn = 0; turn < 60 && !game.reason; turn++) {
+    const fresh = new Chess(game.players, game.save()).snapshot();
+    assert.deepEqual(game.snapshot(), fresh);
+    const before = computed;
+    for (let i = 0; i < 20; i++) game.snapshot();
+    assert.equal(computed, before);
+    const move = fresh.legal[(turn * 7) % fresh.legal.length];
+    game.move(game.toMove.id, { from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] });
+  }
+  assert.ok(game.history.length > 20);
+  assert.equal('squares' in game.save(), false);
+});
