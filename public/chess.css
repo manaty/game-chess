@@ -187,3 +187,13 @@ button:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
  .controller .chess-canvas{max-width:min(100%,calc(100vh - 165px));max-height:calc(100vh - 165px)}
  .controller .chess-footer .button{min-height:36px}
 }
+
+/* Tablets and computers in landscape: the board takes the whole height, the players sit beside it. */
+@media(orientation:landscape) and (min-width:900px) and (min-height:521px){
+ .controller .chess-stage{flex-direction:row;container-type:size;gap:24px}
+ .controller .chess-side{order:0;flex-direction:column;width:240px;gap:14px}
+ .controller .chess-player{flex:none;padding:14px;gap:8px}.controller .chess-player .who strong{font-size:16px}.controller .chess-player .who small{font-size:12px}
+ .controller .chess-player .clock{font-size:38px;margin-top:4px;padding:10px}
+ .controller .chess-canvas{width:min(100cqh - 16px,100cqw - 264px,820px);height:auto;max-width:none;max-height:none;flex:none}
+ .controller .chess-history:not(:empty){display:block}
+}

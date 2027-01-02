@@ -35,6 +35,7 @@ Open [localhost:4312/chess/](http://localhost:4312/chess/). French and English.
 - **Play a friend** by invitation link, on the duel's own room host: same rules engine, clocks and ratings. The coach is off during the game and reviews it afterwards. An invitation is deleted after ten minutes with nobody connected.
 - **Daily session** built from your own mistakes (spaced repetition) and your two weakest skills.
 - **Player model**: Elo, puzzle level, seven tactical skills and playing style, in `solo/profile.js`.
+- **Sounds**: synthesised in `solo/sound.js`, no audio files. The player picks the style of the moves and the sounds of brilliant moves and blunders in the profile page. A move is called brilliant when it is among the best, offers at least two pawns' worth of material and the game was not already won (`isBrilliant` in `solo/analysis.js`).
 - **Storage**: the browser's local storage, plus a JSON file to save and load.
 
 Explanations are written rules checked on the board (`solo/analysis.js`); no generative AI is used. Robot levels are approximate, not calibrated.

@@ -1,6 +1,7 @@
 // The board: 64 real buttons (mouse, touch, keyboard, screen reader) under sliding pieces.
 import { drawPiece } from '../public/pieces.js';
 import { squareName } from './position.js';
+import { moveSound } from './sound.js';
 
 const images = new Map();
 export function pieceImage(piece) {
@@ -10,10 +11,10 @@ export function pieceImage(piece) {
   }
   return images.get(piece);
 }
-export function createBoard(root, { onMove, label }) {
+export function createBoard(root, { onMove, label, sound }) {
   root.className = 'board'; root.innerHTML = '<div class="squares"></div><div class="pieces"></div><svg class="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg><span class="badge" aria-hidden="true" hidden></span>';
   const squares = root.children[0], layer = root.children[1], arrows = root.children[2], badge = root.children[3];
-  let view = { board: Array(64).fill(''), legal: [], flip: false }, pieces = new Map(), selected = null, drag = null, skipClick = false;
+  let view = { board: Array(64).fill(''), legal: [], flip: false }, pieces = new Map(), selected = null, drag = null, skipClick = false, drawn = false;
   const buttons = Array.from({ length: 64 }, (_, slot) => { const button = document.createElement('button'); button.type = 'button'; button.dataset.slot = slot; squares.append(button); return button; });
   const slotOf = index => (view.flip ? 63 - index : index);
   const place = (element, index) => { const slot = slotOf(index); element.style.transform = `translate(${(slot & 7) * 100}%,${(slot >> 3) * 100}%)`; };
@@ -92,6 +93,10 @@ export function createBoard(root, { onMove, label }) {
   };
   addEventListener('pointerup', drop); addEventListener('pointercancel', drop);
   return {
-    set(next) { const flipped = Boolean(next.flip) !== Boolean(view.flip); view = { legal: [], ...next }; if (selected != null && !targetsFrom(selected).length) selected = null; drag = null; syncPieces(flipped); paint(); },
+    set(next) {
+      const flipped = Boolean(next.flip) !== Boolean(view.flip);
+      if (drawn) sound?.(moveSound(view.board, next.board, next.check != null)); drawn = true;
+      view = { legal: [], ...next }; if (selected != null && !targetsFrom(selected).length) selected = null; drag = null; syncPieces(flipped); paint();
+    },
   };
 }

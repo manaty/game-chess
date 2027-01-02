@@ -1,15 +1,16 @@
 import { parseFen, toFen, legalMoves, applyMove, findMove, san, outcome, repetitionKey, inCheck, squareName, squareIndex, uciOf, START_FEN } from './position.js';
-import { classify, diagnose, tacticOf, scoreOf, winChance, styleOf } from './analysis.js';
+import { classify, isBrilliant, diagnose, tacticOf, scoreOf, winChance, styleOf } from './analysis.js';
 import { LEVELS, nearestLevel, searchFor, pickMove } from './bot.js';
 import * as P from './profile.js';
 import { createEngine } from './engine.js';
 import { createBoard, pieceImage } from './board.js';
+import { createSounds, CHOICES } from './sound.js';
 import { t } from './i18n.js';
 import * as Online from './online.js';
 
 const $ = selector => document.querySelector(selector), main = $('#main'), dialog = $('#dialog');
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const ROOM_KEY = 'chess-training-room', KEY = 'chess-training', GAME_KEY = 'chess-training-game', MARK = { best: '★', excellent: '✓', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
+const ROOM_KEY = 'chess-training-room', KEY = 'chess-training', GAME_KEY = 'chess-training-game', MARK = { brilliant: '!!', best: '★', excellent: '✓', good: '✓', inaccuracy: '?!', mistake: '?', blunder: '??' };
 const SKILL_NAME = skill => tr(skill === 'hanging' ? 'hangingName' : skill), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 let language = (localGet('chess-training-language') || navigator.language || 'en').startsWith('fr') ? 'fr' : 'en';
 let profile = null, page = 'home', board = null, game = null, session = null, puzzles = null, engine = null, warned = false, planDone = {}, live = null, invited = null, rooms = null;
@@ -19,6 +20,9 @@ function localGet(key) { try { return localStorage.getItem(key); } catch { retur
 function localSet(key, value) {
   try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch { if (!warned) { warned = true; toast(tr('notSaved')); } }
 }
+const readJson = key => { try { return JSON.parse(localGet(key)); } catch { return null; } };
+const sounds = createSounds({ muted: localGet('chess-training-muted') === '1', choice: readJson('chess-training-sounds') });
+const speaker = () => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/>${sounds.muted ? '<path d="m17 9 5 6m0-6-5 6"/>' : '<path d="M17 9a4 4 0 0 1 0 6m2.5-8.5a8 8 0 0 1 0 11"/>'}</svg>`;
 const save = () => localSet(KEY, JSON.stringify(profile));
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 function toast(text) { const box = $('#toast'); box.textContent = text; box.classList.add('show'); clearTimeout(toast.timer); toast.timer = setTimeout(() => box.classList.remove('show'), 4500); }
@@ -46,7 +50,7 @@ function render() {
   document.documentElement.lang = language; document.title = tr('app');
   const tab = { puzzle: 'train', game: 'play', live: 'play' }[page] || page;
   $('#nav').hidden = !profile;
-  $('#nav').innerHTML = `<strong>${tr('app')}</strong>${['home', 'play', 'train', 'profile'].map(key => `<button data-go="${key}" ${tab === key ? 'aria-current="page"' : ''}>${tr(key)}</button>`).join('')}<button class="lang" data-act="language">${tr('language')}</button>`;
+  $('#nav').innerHTML = `<strong>${tr('app')}</strong>${['home', 'play', 'train', 'profile'].map(key => `<button data-go="${key}" ${tab === key ? 'aria-current="page"' : ''}>${tr(key)}</button>`).join('')}<button class="sound" data-act="sound" aria-label="${tr('sound')}" aria-pressed="${!sounds.muted}">${speaker()}</button><button class="lang" data-act="language">${tr('language')}</button>`;
   board = null;
   if (invited) return renderInvited();
   if (!profile) return renderWelcome();
@@ -94,6 +98,7 @@ function renderProfile() {
     <section class="card"><h2>${tr('skills')}</h2>${P.SKILLS.map(skill => { const entry = profile.skills[skill], known = P.evidence(entry) >= 2.5, value = Math.round(P.mastery(entry) * 100); return `<div class="bar"><span>${SKILL_NAME(skill)}</span><i style="--w:${known ? value : 0}%"></i><small>${known ? value + ' %' : tr('notYet')}</small></div>`; }).join('')}</section>
     <section class="card"><h2>${tr('styleTitle')}</h2>${lines.map(line => `<p>${line}</p>`).join('')}</section>
     <section class="card"><h2>${tr('recent')}</h2>${profile.games.length ? `<table class="history">${profile.games.slice(-10).reverse().map(entry => `<tr><td>${new Date(entry.at).toLocaleDateString(language)}</td><td>${tr(entry.score === 1 ? 'win' : entry.score ? 'draw' : 'loss')}</td><td>${tr(entry.friend ? 'friendName' : 'robot')} ${entry.bot}</td><td>${Math.round(entry.accuracy)} %</td></tr>`).join('')}</table>` : `<p class="soft">${tr('noGames')}</p>`}</section>
+    <form class="card" data-form="sounds"><h2>${tr('sound')}</h2>${Object.entries(CHOICES).map(([key, list]) => `<fieldset class="choices"><legend>${tr('sound_' + key)}</legend>${list.map(name => `<label><input type="radio" name="${key}" value="${name}" ${sounds.choice[key] === name ? 'checked' : ''}><span>${tr('sound_' + name)}</span></label>`).join('')}</fieldset>`).join('')}<p class="soft small">${tr('soundNote')}</p></form>
     <section class="card"><h2>${tr('backup')}</h2><p class="soft">${tr('backupNote')}</p><div class="row"><button class="button" data-act="export">${tr('exportFile')}</button><button class="button" data-act="import">${tr('importFile')}</button></div><input type="file" id="file" accept="application/json,.json" hidden></section></div>`;
 }
 const arena = (top, bottom, side) => `<div class="arena"><div><div class="seat">${top}</div><div id="board"></div><div class="seat">${bottom}</div></div><aside class="side">${side}</aside></div>`;
@@ -124,7 +129,7 @@ function restoreGame() {
 function renderGame() {
   const mine = `<i class="${game.color}"></i><span>${esc(profile.name) || tr('profile')} <small>${profile.elo}</small></span>`, other = `<i class="${game.color === 'w' ? 'b' : 'w'}"></i><span>${tr('robot')} <small>${tr('about', { n: game.bot })}</small></span>`;
   main.innerHTML = arena(other, mine, `<div class="coach" id="coach" aria-live="polite"></div><ol class="moves" id="moves" aria-label="${tr('moves')}" tabindex="0"></ol><div class="row" id="tools"></div>`);
-  board = createBoard($('#board'), { onMove: playerMove, label: squareLabel }); paintGame();
+  board = createBoard($('#board'), { onMove: playerMove, label: squareLabel, sound: sounds.play }); paintGame();
 }
 function paintGame() {
   if (!board || !$('#coach')) return;
@@ -179,7 +184,7 @@ function rememberMistake(before, played, lines, why) {
 }
 function judge(before, move, lines, replies, end, note) {
   const best = lines[0], uci = uciOf(move), played = end ? (end.winner ? 10000 : 0) : -scoreOf(replies[0]), isBest = uci === best.uci || end?.reason === 'checkmate';
-  const { grade, accuracy } = classify(scoreOf(best), played, isBest), bad = grade === 'mistake' || grade === 'blunder';
+  const { grade: plain, accuracy } = classify(scoreOf(best), played, isBest), grade = !end && isBrilliant(before, move, scoreOf(best), played) ? 'brilliant' : plain, bad = grade === 'mistake' || grade === 'blunder';
   note.accuracy = accuracy;
   const show = (key, found) => tr(key, { ...found, piece: found.piece && tr(found.piece) });
   const text = [];
@@ -192,10 +197,12 @@ function judge(before, move, lines, replies, end, note) {
       if (!game.coach || end) text.push(tr('better', { move: san(before, findMove(before, best.uci), language) }));
     }
   } else {
+    if (grade === 'brilliant') text.push(tr('whyBrilliant'));
     const tactic = (isBest || grade === 'best') && tacticOf(before, move, best.mate);
     if (tactic) { P.noteSkill(profile, tactic.skill, true); save(); text.push(show({ mate: 'whyBestMate', capture: 'whyBestCapture', fork: 'whyBestFork' }[tactic.kind], tactic)); }
   }
   if (!game.coach) return;
+  if (grade === 'brilliant' || grade === 'blunder') sounds.play(grade);
   game.message = { grade, lines: text }; game.badge = { index: move.to, grade, text: MARK[grade] }; game.decide = bad && !end;
 }
 function takeBack() {
@@ -217,7 +224,7 @@ async function finishGame(end) {
   game.over = end; game.busy = false; game.decide = false; game.pending = false;
   const change = game.assisted ? 0 : P.rateGame(profile, game.bot, score), accuracy = own.length ? own.reduce((sum, note) => sum + note.accuracy, 0) / own.length : 0;
   P.addGame(profile, { at: Date.now(), color: game.color, bot: game.bot, score, change, accuracy, moves: game.moves, style: styleOf(own) });
-  P.markDay(profile, today()); finishStep('game'); save(); storeGame(); paintGame();
+  P.markDay(profile, today()); finishStep('game'); save(); storeGame(); paintGame(); sounds.play(score === 1 ? 'win' : score ? 'draw' : 'loss');
   const answer = await ask(`<h2>${tr(score === 1 ? 'win' : score ? 'draw' : 'loss')}</h2><p class="soft">${tr(end.reason)}</p><p>${tr('accuracy')} : <b>${Math.round(accuracy)} %</b></p>
     <p>${game.assisted ? tr('unrated') : tr('eloChange', { before, after: profile.elo })}</p>${game.mistakes ? `<p>${tr('toReview', { n: game.mistakes })}</p><button class="button primary" value="review">${tr('reviewNow')}</button>` : ''}<button class="button" value="new">${tr('newGame')}</button>`);
   if (answer === 'review') { game = null; startSession('mistakes', null, 5); } else if (answer === 'new') { game = null; go('play'); }
@@ -269,7 +276,7 @@ function paintLive() {
     main.innerHTML = screen === 'wait' ? `<section class="page card"><h1>${tr('inviteTitle')}</h1><p>${tr('inviteNote')}</p><label class="field">${tr('inviteLink')}<input id="link" readonly value="${esc(inviteLink())}"></label>
       <div class="row"><button class="button primary" data-act="copy">${tr('copy')}</button>${navigator.share ? `<button class="button" data-act="share">${tr('share')}</button>` : ''}<button class="button" data-act="leave">${tr('leave')}</button></div><p class="soft" id="wait" role="status"></p></section>`
       : arena('<span id="foe"></span><output class="clock" id="foe-clock"></output>', '<span id="me"></span><output class="clock" id="my-clock"></output>', `<div class="coach" id="coach" aria-live="polite"></div><ol class="moves" id="moves" aria-label="${tr('moves')}" tabindex="0"></ol><div class="row" id="tools"></div>`);
-    if (screen === 'game') board = createBoard($('#board'), { onMove: liveMove, label: squareLabel });
+    if (screen === 'game') board = createBoard($('#board'), { onMove: liveMove, label: squareLabel, sound: sounds.play });
   }
   if (screen === 'wait') { $('#wait').textContent = tr(live.online ? 'waitingFriend' : 'reconnecting'); return; }
   const me = duel.players.find(player => player.id === party.you), foe = duel.players.find(player => player !== me), color = me?.color || 'w', over = Boolean(duel.reason) || party.phase === 'ended';
@@ -285,6 +292,7 @@ function paintLive() {
   const myTurn = me && live.online && !live.sending && party.phase === 'playing' && !over && duel.turn === color, pieces = [...duel.board].map(piece => (piece === '.' ? '' : piece));
   board.set({ board: pieces, flip: live.flip ?? color === 'b', legal: myTurn ? duel.legal.map(uci => ({ from: squareIndex(uci.slice(0, 2)), to: squareIndex(uci.slice(2, 4)) })) : [], last: duel.lastMove && [squareIndex(duel.lastMove.from), squareIndex(duel.lastMove.to)], check: duel.check ? pieces.indexOf(duel.turn === 'w' ? 'K' : 'k') : null });
   const rating = duel.ratings?.find(entry => entry.id === party.you), result = !duel.winner ? 'draw' : duel.winner === party.you ? 'win' : 'loss';
+  if (over && me && live.heard !== live.match) { live.heard = live.match; sounds.play(result); }
   $('#coach').innerHTML = over ? `<b>${tr(me ? result : 'done')}</b><p>${tr(duel.reason || 'timeUp')}</p>${rating ? `<p>${tr('eloChange', { before: rating.before, after: rating.after })}</p>` : ''}${live.report ? `<p>${esc(live.report)}</p>` : live.progress != null ? `<p>${tr('analysing', { n: live.progress })}</p>` : ''}`
     : `<p>${tr(!live.online ? 'reconnecting' : !me ? 'roomFull' : party.phase === 'intro' ? 'starting' : party.phase === 'paused' ? 'pausedGame' : duel.turn === color ? 'yourTurn' : 'friendTurn')}</p>`;
   const words = liveWords();
@@ -357,7 +365,7 @@ function renderPuzzle() {
   main.innerHTML = arena(`<span>${index} / ${count}</span>`, `<i class="${task.color}"></i><span>${tr(task.color === 'w' ? 'white' : 'black')}</span>`,
     `<h2>${task.mistake ? tr('planMistakes') : SKILL_NAME(task.skill)}</h2>${task.skill ? `<p class="soft">${tr(task.skill + 'Idea')}</p>` : ''}<div class="coach" id="coach" aria-live="polite"></div><div class="row" id="tools"></div>${task.id ? `<p class="small soft">${tr('source')} ${esc(task.id)} · ${task.elo}</p>` : ''}`);
   if (!task.step) task.ready = true;
-  board = createBoard($('#board'), { onMove: puzzleMove, label: squareLabel }); paintPuzzle();
+  board = createBoard($('#board'), { onMove: puzzleMove, label: squareLabel, sound: sounds.play }); paintPuzzle();
 }
 function paintPuzzle() {
   const { task } = session, over = task.status === 'solved' || task.status === 'shown', last = task.last;
@@ -369,7 +377,7 @@ function paintPuzzle() {
 }
 /** Only the first answer counts; later tries are for learning. */
 function settle(task, success) {
-  if (task.settled) return; task.settled = true;
+  if (task.settled) return; task.settled = true; sounds.play(success ? 'good' : 'wrong');
   if (success) session.ok++;
   if (task.skill) P.noteSkill(profile, task.skill, success);
   if (task.mistake) P.reviewMistake(profile, task.fen, success, Date.now()); else P.ratePuzzle(profile, task.elo, success);
@@ -393,6 +401,7 @@ async function showSolution() {
 
 // ---------- events ----------
 const acts = {
+  sound() { localSet('chess-training-muted', sounds.toggle() ? '1' : null); const button = $('#nav .sound'); button.innerHTML = speaker(); button.setAttribute('aria-pressed', String(!sounds.muted)); },
   language() { language = language === 'fr' ? 'en' : 'fr'; localSet('chess-training-language', language); if (game) { game.message = null; game.hint = null; } render(); },
   step({ kind, skill, count }) { if (kind === 'game') go('play'); else startSession(kind, skill || null, Number(count)); },
   hint: showHint, takeback: takeBack, goon() { if (!game?.decide) return; game.decide = false; nextTurn(); },
@@ -408,6 +417,8 @@ const acts = {
   import() { $('#file').click(); },
 };
 document.addEventListener('click', event => {
+  const pick = event.target.closest('form[data-form=sounds] input');
+  if (pick) { sounds.choice[pick.name] = pick.value; localSet('chess-training-sounds', JSON.stringify(sounds.choice)); sounds.preview(pick.name === 'moves' ? 'capture' : pick.name); return; }
   const button = event.target.closest('[data-go],[data-act]'); if (!button || button.disabled) return;
   if (button.dataset.go) go(button.dataset.go); else acts[button.dataset.act](button.dataset);
 });

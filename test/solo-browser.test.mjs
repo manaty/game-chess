@@ -4,11 +4,12 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 let host, browser, url;
+const launch = () => chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 before(async () => {
   // SITE_URL tests a running server, such as a release candidate.
-  if (process.env.SITE_URL) { url = process.env.SITE_URL; browser = await chromium.launch(); return; }
+  if (process.env.SITE_URL) { url = process.env.SITE_URL; browser = await launch(); return; }
   execFileSync(process.execPath, ['solo/build.mjs']); host = await (await import('../solo/serve.mjs')).createHost({ rooms: null });
-  await new Promise(resolve => host.server.listen(0, resolve)); url = `http://localhost:${host.server.address().port}/chess/`; browser = await chromium.launch();
+  await new Promise(resolve => host.server.listen(0, resolve)); url = `http://localhost:${host.server.address().port}/chess/`; browser = await launch();
 });
 after(async () => { await browser?.close(); await host?.close(); });
 async function open({ width = 1280, height = 800, profile, touch = false, at = url } = {}) {
@@ -70,6 +71,20 @@ for (const [width, height] of [[320, 640], [390, 844], [1280, 720]]) test(`no si
   assert.deepEqual(errors, []); await context.close();
 });
 
+for (const [width, height] of [[1024, 690], [1133, 670], [1180, 746], [1366, 950]]) test(`iPad held sideways, ${width}x${height}: the board fills the height`, async () => {
+  const { page, context } = await open({ width, height, profile: base, touch: true }); await begin(page);
+  const board = await page.locator('.board').boundingBox(), side = await page.locator('.side').boundingBox();
+  assert.ok(board.height >= height * 0.8, `board ${board.height}`); assert.ok(board.y + board.height <= height && side.y + side.height <= height, 'no scrolling'); await context.close();
+});
+test('sounds: heard when chosen, kept after a reload, silent when off', async () => {
+  const { page, context } = await open({ profile: base });
+  const spy = () => page.evaluate(() => { window.heard = 0; const start = OscillatorNode.prototype.start; OscillatorNode.prototype.start = function (at) { if (this.context.state === 'running') window.heard++; return start.call(this, at); }; });
+  await spy(); await page.getByRole('button', { name: 'Profil', exact: true }).click();
+  await page.getByRole('radio', { name: 'Buzzer' }).check(); await page.waitForFunction(() => window.heard > 0);
+  await page.reload(); await spy(); await page.getByRole('button', { name: 'Profil', exact: true }).click(); assert.ok(await page.getByRole('radio', { name: 'Buzzer' }).isChecked());
+  await page.getByRole('button', { name: 'Sons', exact: true }).click(); await begin(page); await click(page, 'e2'); await click(page, 'e4'); await page.waitForTimeout(300); assert.equal(await page.evaluate(() => window.heard), 0, 'off');
+  await context.close();
+});
 test('two friends: invitation, moves, reload, mate, both ratings, review, rematch', async () => {
   const one = await open({ profile: { ...base, name: 'Ana' } }); await one.page.getByRole('button', { name: 'Jouer', exact: true }).click(); await one.page.getByRole('button', { name: 'Créer une invitation' }).click();
   const link = await one.page.locator('#link').inputValue(); assert.match(link, /\/chess\/#join=[a-z0-9]{12}$/);
