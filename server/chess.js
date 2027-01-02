@@ -172,6 +172,7 @@ function insufficientMaterial(board) {
 const START = parseFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
 
 export class Chess {
+  #position = null;
   constructor(players, saved, options = {}) {
     this.players = players.map(player => ({ id: player.id, bot:player.bot===true, color: 'w', elo: Number.isInteger(player.chessElo)&&player.chessElo>=0&&player.chessElo<=4000?player.chessElo:700 }));
     this.minutes = [3, 5, 10].includes(options.minutes) ? options.minutes : 5;
@@ -195,6 +196,18 @@ export class Chess {
     if (this.events.length > 24) this.events.splice(0, this.events.length - 24);
   }
   legal() { return legalMoves(this); }
+  // Every screen asks for a snapshot several times a second, but the legal moves
+  // only change with the position. A private field keeps this out of save().
+  position() {
+    const known = this.#position;
+    if (known && known.board === this.board && known.castling === this.castling && known.turn === this.turn && known.ep === this.ep) return known;
+    return this.#position = {
+      board: this.board, castling: this.castling, turn: this.turn, ep: this.ep,
+      squares: this.board.map(piece => piece || '.').join(''),
+      legal: this.legal().map(move => square(move.from) + square(move.to) + (move.promotion || '')),
+      check: this.inCheck(),
+    };
+  }
   inCheck() { return attacked(this.board, this.board.indexOf(this.turn === 'w' ? 'K' : 'k'), this.turn !== 'w'); }
   positionKey() {
     return this.board.join(',') + this.turn + (this.castling.K ? 'K' : '') + (this.castling.Q ? 'Q' : '') +
@@ -268,16 +281,17 @@ export class Chess {
       const after=Math.max(0,Math.min(4000,Math.round(before+32*(score-expected))));return {id:player.id,before,after,delta:after-before};});
   }
   snapshot() {
+    const position = this.position();
     return {
-      board: this.board.map(piece => piece || '.').join(''),
+      board: position.squares,
       turn: this.turn,
       castling: (this.castling.K ? 'K' : '') + (this.castling.Q ? 'Q' : '') + (this.castling.k ? 'k' : '') + (this.castling.q ? 'q' : '') || '-',
       whiteMs: Math.max(0, Math.ceil(this.clocks.w)),
       blackMs: Math.max(0, Math.ceil(this.clocks.b)),
       clockRunning: !this.winner && !this.reason,
-      legal: this.legal().map(move => square(move.from) + square(move.to) + (move.promotion || '')),
+      legal: position.legal.slice(),
       lastMove: this.lastMove,
-      check: !this.winner && !this.reason && this.inCheck(),
+      check: !this.winner && !this.reason && position.check,
       history: this.history,
       players: this.players.map(({ id, color, elo }) => ({ id, color, elo:elo??700 })), ratings:this.ratings(),
       winner: this.winner, reason: this.reason, events: this.events,

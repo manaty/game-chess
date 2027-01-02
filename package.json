@@ -1,6 +1,6 @@
 {
   "name": "@manaty/game-chess",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "license": "MIT",
   "description": "Play Chess · Blitz duel together on a shared screen, using phones as controllers. 2 players.",
