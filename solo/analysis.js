@@ -27,6 +27,15 @@ export function exchange(state, move) {
   return back ? gain - Math.max(0, exchange(next, back)) : gain;
 }
 
+/** Most material the side to move can win by one capture. */
+const bestCapture = state => Math.max(0, ...legalMoves(state).filter(move => move.capture).map(move => exchange(state, move)));
+/** A strong move that offers a piece: at least two pawns' worth more than it takes, and not already lost before. */
+export function isBrilliant(state, move, bestScore, playedScore) {
+  if (winChance(bestScore) - winChance(playedScore) >= 2 || winChance(playedScore) < 50 || winChance(bestScore) > 95 && bestScore < 9000) return false;
+  const taken = move.capture ? valueOf(move.capture) : move.epCapture ? 1 : 0, offered = bestCapture(applyMove(state, move)) - taken;
+  return offered >= 2 && legalMoves(state).length > 1 && offered > bestCapture({ ...state, turn: state.turn === 'w' ? 'b' : 'w', ep: -1 });
+}
+
 /** Squares of the pieces a move really forks: two or more worth taking, by a piece that can't just be taken. */
 export function forkTargets(state, move) {
   const next = applyMove(state, move), attacker = next.board[move.to];
